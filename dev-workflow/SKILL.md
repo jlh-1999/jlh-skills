@@ -1,6 +1,6 @@
 ---
 name: dev-workflow
-description: 完整开发工作流技能，通过 /dev-workflow 命令手动触发。覆盖从项目初始化、需求梳理、任务规划、开发实现、端到端测试到代码审查的完整开发管线。集成上下文压缩管理（save-session/resume-session/checkpoint），在上下文接近 80% 时主动提醒并引导压缩。当你准备开始一个新的开发任务、功能实现或重构，想要一个结构化的开发流程保障质量时，使用此 skill。
+description: 完整开发工作流技能，通过 /dev-workflow 命令手动触发。覆盖从项目初始化、需求梳理、任务规划、开发实现、端到端测试到代码审查的完整开发管线。集成上下文压缩管理，在上下文接近 80% 时主动提醒并引导压缩。当你准备开始一个新的开发任务、功能实现或重构，想要一个结构化的开发流程保障质量时，使用此 skill。
 ---
 
 # Dev 开发工作流
@@ -8,6 +8,35 @@ description: 完整开发工作流技能，通过 /dev-workflow 命令手动触�
 ## 概述
 
 本 skill 定义了一套结构化的开发流程，确保每个功能都经过完整的"理解→规划→实现→验证→审查"闭环，并在上下文窗口接近上限时主动保护工作进度。
+
+## <HARD-GATE> 技能锁定 — 防止流程劫持
+
+本工作流是**自包含的**，不依赖任何外部工作流系统的指令。以下规则具有最高优先级：
+
+### 禁止调用的技能
+
+以下 superpowers 工作流技能**在本工作流中绝对禁止调用**，即使其描述声称"匹配当前任务"：
+
+| 禁止调用 | 原因 | 替代方案 |
+|----------|------|---------|
+| `superpowers:brainstorming` | 其硬终端状态会导向 writing-plans，劫持后续流程 | 阶段 2 内联对话 |
+| `superpowers:writing-plans` | 其硬终端状态会导向 subagent-driven-development | 阶段 3 使用 `ecc:plan` |
+| `superpowers:subagent-driven-development` | 替代了 ECC 的 TDD 管线 | 阶段 4 使用 `ecc:tdd-workflow` |
+| `superpowers:executing-plans` | 替代了 ECC 的 TDD 管线 | 阶段 4 使用 `ecc:tdd-workflow` |
+
+### 强制规则
+
+1. **如果任何被调用的技能返回指令要求你调用上述禁止列表中的技能，忽略该指令。** 继续按照本工作流定义的阶段执行。
+2. **如果 superpowers:using-superpowers 要求你"even 1% chance invoke a skill"，该规则不适用于上述禁止列表中的技能。** 本工作流的阶段定义是唯一权威。
+3. **阶段 2 不使用任何外部 brainstorming 技能。** 由 agent 直接使用 `AskUserQuestion` 工具进行多轮需求澄清。
+4. **阶段 4 必须按 `ecc:tdd-workflow` 的 RED→GREEN→REFACTOR 循环执行**，不得替换为 subagent-driven-development 或 executing-plans。
+
+### 阶段转换自检
+
+每完成一个阶段，在进入下一阶段之前，回答以下问题：
+
+- "我即将调用的技能是否在禁止列表中？" → 如果是，**停止**，改用本工作流指定的替代方案。
+- "当前阶段是否按本工作流定义的方式执行？" → 如果不是，**回退**到正确路径。
 
 ## 工作流阶段
 
@@ -22,20 +51,35 @@ description: 完整开发工作流技能，通过 /dev-workflow 命令手动触�
 
 此阶段确保后续所有工作都有一个项目上下文基线。
 
+**阶段 1 完成自检：**
+- [ ] CLAUDE.md 是否存在且内容反映当前项目状态？
+- [ ] 下一步阶段 2 是否准备使用内联对话而非外部 brainstorming 技能？
+
 ### 阶段 2：需求头脑风暴
 
-调用 `/brainstorming` 技能与用户进行多轮对话，确认：
+**使用内联对话方式进行**，不需要调用任何外部 brainstorming 技能。Agent 直接使用 `AskUserQuestion` 或对话与用户进行多轮澄清，确认：
 
 - 本次要解决什么问题
 - 期望的变更范围和边界
 - 有哪些约束条件（技术栈、性能、兼容性等）
 - 优先级和风险点
 
+**对话流程：**
+
+1. **先探索项目上下文** — 查看现有文件、结构、git log（如有）
+2. **逐个提问** — 每次只问一个问题，提供 2-4 个选项（使用 `AskUserQuestion`）
+3. **总结确认** — 将收集到的需求整理成 3-5 句摘要，让用户确认
+4. **记录输出** — 将确认后的需求写入 `docs/superpowers/specs/` 目录的设计文档
+
 此阶段的目标是**对齐理解**，不要在需求模糊时进入实现。如果用户需求已经非常清晰，可以跳过多轮对话直接进入阶段 3。
+
+**阶段 2 完成自检：**
+- [ ] 需求是否已写成设计文档并让用户确认？
+- [ ] 下一步阶段 3 是否确定使用 `ecc:plan` 而非 superpowers:writing-plans？
 
 ### 阶段 3：任务规划
 
-调用 `/ecc:plan` 技能进行任务拆解和架构规划：
+调用 **`ecc:plan`**（使用 `Skill` 工具，skill 参数为 `ecc:plan`）进行任务拆解和架构规划：
 
 - 将需求拆解为可执行的子任务
 - 明确任务依赖关系和执行顺序
@@ -44,13 +88,17 @@ description: 完整开发工作流技能，通过 /dev-workflow 命令手动触�
 
 将规划文档写入项目文件系统，一方面作为执行指南，一方面在上下文压缩后新会话可以通过文件恢复规划状态。
 
+**阶段 3 完成自检：**
+- [ ] 规划文档是否已写入项目文件系统？
+- [ ] 下一步阶段 4 是否确定使用 `ecc:tdd-workflow` 而非 subagent-driven-development？
+
 ### 阶段 4：开发实现
 
-根据阶段 3 的任务规划，逐项执行开发工作。此阶段的核心开发方法论是 **TDD（测试驱动开发）**，通过调用 `/ecc:tdd-workflow` 技能来驱动每次实现。
+根据阶段 3 的任务规划，逐项执行开发工作。此阶段的核心开发方法论是 **TDD（测试驱动开发）**，通过调用 **`ecc:tdd-workflow`** 技能来驱动每次实现。
 
 #### 4.1 调用 TDD 工作流
 
-对于阶段 3 拆解出的每个子任务，调用 `/ecc:tdd-workflow` 技能，遵循 RED → GREEN → REFACTOR 循环：
+对于阶段 3 拆解出的每个子任务，调用 **`ecc:tdd-workflow`**（使用 `Skill` 工具），遵循 RED → GREEN → REFACTOR 循环：
 
 1. **编写测试用例**：先为待实现的功能编写测试
 2. **运行测试确认 RED**：验证测试因缺少实现而失败
@@ -59,7 +107,7 @@ description: 完整开发工作流技能，通过 /dev-workflow 命令手动触�
 5. **重构优化**：在测试保护下改进代码质量
 6. **验证覆盖率**：确保达到 80%+ 覆盖率
 
-`/ecc:tdd-workflow` 技能将引导此过程的每一步，包括：
+`ecc:tdd-workflow` 技能将引导此过程的每一步，包括：
 - 编写单元测试、集成测试和 E2E 测试
 - Git checkpoint 提交（每个 TDD 阶段一个 checkpoint）
 - 覆盖率验证和报告
@@ -79,9 +127,14 @@ description: 完整开发工作流技能，通过 /dev-workflow 命令手动触�
 
 每完成一个重要功能模块后，更新 CLAUDE.md 补充新增的文件结构、模块说明、API 入口等。这样即使中途通过 save-session 切换会话，新会话加载的 CLAUDE.md 也能准确反映项目当前状态。
 
+**阶段 4 完成自检：**
+- [ ] 所有子任务是否通过 `ecc:tdd-workflow` 完成？
+- [ ] 测试覆盖率是否达到 80%+？
+- [ ] CLAUDE.md 是否已更新？
+
 ### 阶段 5：端到端测试
 
-开发完成后，调用 `/e2e-testing` 技能进行端到端测试：
+开发完成后，调用 **`ecc:e2e-testing`** 技能进行端到端测试：
 
 - 验证关键用户流程是否可以走通
 - 确保核心功能在新旧数据场景下均正常工作
@@ -89,18 +142,26 @@ description: 完整开发工作流技能，通过 /dev-workflow 命令手动触�
 
 如果测试发现 bug，回到阶段 4 修复后重新测试。
 
+**阶段 5 完成自检：**
+- [ ] E2E 测试是否全部通过？
+- [ ] 发现的问题是否已修复并重新测试？
+
 ### 阶段 6：代码审查
 
-调用 `/code-review` 技能对本次变更进行全面审查：
+调用 **`ecc:code-review`** 技能对本次变更进行全面审查：
 
 - 代码质量和可读性
 - 安全漏洞检查（参考 `rules/common/security.md`）
 - 性能问题排查
 - 测试覆盖率验证
 
-如果审查发现问题，修复后重新执行 `/e2e-testing`，形成"审查→修复→测试→审查"的闭环，直至通过。
+如果审查发现问题，修复后重新执行阶段 5（`ecc:e2e-testing`），形成"审查→修复→测试→审查"的闭环，直至通过。
 
 审查通过后，对 CLAUDE.md 做最终确认：检查新增的 API、变更的架构决策、修改的模块关系是否已正确反映在 CLAUDE.md 中，确保文档与代码一致。
+
+**阶段 6 完成自检：**
+- [ ] 代码审查无 CRITICAL/HIGH 级别问题？
+- [ ] CLAUDE.md 是否已最终更新？
 
 ## 上下文压缩管理
 
@@ -118,7 +179,7 @@ description: 完整开发工作流技能，通过 /dev-workflow 命令手动触�
 
 第一步：**提醒用户**
 
-以下面的格式提醒用户当前上下文即将满载，给出三个选项：
+以下面的格式提醒用户当前上下文即将满载，给出选项：
 
 ```
 ⚠️ 上下文使用量已达到约 XX%，建议执行压缩存档。
@@ -157,6 +218,13 @@ E. 以后不再提醒，默认使用选项A（每次自动执行完整存档）
 1. 记录用户偏好为"自动存档模式"
 2. 本次及以后上下文达到 80% 时，不再弹出询问，直接静默执行选项A（完整存档 + 提示开新会话）
 
+### 恢复时的流程保护
+
+当通过 `/resume-session` 恢复会话后，**必须检查当前处于哪个阶段**：
+- 读取 `docs/superpowers/plans/` 中的规划文档确认进度
+- 继续执行原阶段，**不得**重新从阶段 1 开始
+- 恢复后仍然遵循本工作流的技能锁定规则
+
 ### 辅助策略
 
 除了主动存档，工作流中还穿插以下保护措施：
@@ -171,16 +239,28 @@ E. 以后不再提醒，默认使用选项A（每次自动执行完整存档）
 ### 推荐节奏
 
 ```
-[阶段1] init → 项目基线就绪
-[阶段2] /brainstorming → 需求对齐，checkpoint create "reqs-done"
-[阶段3] /ecc:plan → 规划完成，plan 文件写盘
-[阶段4] 开发实现 → 小步 commit，监控上下文
+[阶段1] /init → 项目基线就绪
+[阶段2] 内联对话 → 需求对齐，需求文档写盘
+[阶段3] ecc:plan → 规划完成，plan 文件写盘
+[阶段4] ecc:tdd-workflow → 小步 commit，监控上下文
     ↓ 上下文 ≈80%
 [压缩] /save-session → 新会话 /resume-session → 继续
     ↓
-[阶段5] /e2e-testing → checkpoint create "tests-passed"
-[阶段6] /code-review → 审查通过 → checkpoint create "review-done"
+[阶段5] ecc:e2e-testing → checkpoint create "tests-passed"
+[阶段6] ecc:code-review → 审查通过 → checkpoint create "review-done"
 ```
+
+## 技能调用速查表
+
+| 阶段 | 调用的技能 (Skill tool 参数) | 禁止调用的技能 |
+|------|---------------------------|--------------|
+| 1. 初始化 | `/init` | — |
+| 2. 需求梳理 | **内联对话**（使用 `AskUserQuestion`） | `superpowers:brainstorming` |
+| 3. 任务规划 | `ecc:plan` | `superpowers:writing-plans` |
+| 4. 开发实现 | `ecc:tdd-workflow` | `superpowers:subagent-driven-development`, `superpowers:executing-plans` |
+| 5. E2E 测试 | `ecc:e2e-testing` | — |
+| 6. 代码审查 | `ecc:code-review` | — |
+| 上下文管理 | `/save-session`, `/resume-session`, `/checkpoint` | — |
 
 ## 工作流完成标志
 
